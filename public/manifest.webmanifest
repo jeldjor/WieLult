@@ -1,0 +1,24 @@
+{
+  "name": "WieLult 🍆",
+  "short_name": "WieLult",
+  "description": "Ontmasker De Lul — het partyspel met een knipoog",
+  "start_url": "/WieLult/",
+  "scope": "/WieLult/",
+  "display": "standalone",
+  "background_color": "#160c28",
+  "theme_color": "#65119e",
+  "icons": [
+    {
+      "src": "/WieLult/wielult-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/WieLult/wielult-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
