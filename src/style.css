@@ -104,3 +104,39 @@
 .peel-flap{position:absolute;inset:0;border-radius:inherit;background:linear-gradient(110deg,#ab3ae4 0%,#7520a9 35%,#4c0a83 85%);box-shadow:inset 12px 0 16px #ef9fff40,inset -13px -8px 20px #2000357a,0 -3px 0 #e5a7f5;transform-origin:50% 0;will-change:transform}
 .peel-gloss{position:absolute;left:17%;top:8%;width:14%;height:55%;border-radius:50%;background:linear-gradient(90deg,#fff0,#ffc9ff7c,#fff0);filter:blur(5px);transform:rotate(12deg)}
 .character-peel .eggplant-swipe-tip{z-index:5;bottom:5px;font-size:clamp(10px,1.7dvh,13px)}
+
+/* WieLult 2.0 — polished playable party screens */
+:root{--wl-bg:#160b27;--wl-panel:#29143f;--wl-gold:#ffc653;--wl-lilac:#e4baff;--wl-ink:#fff9ff}
+body{background:radial-gradient(ellipse at 50% 12%,#49216d 0%,#241039 46%,#12091f 100%);color:var(--wl-ink)}
+.panel{background:linear-gradient(155deg,#341b4d,#211133 84%);border:1px solid #aa79cc38;box-shadow:0 18px 60px #09041180}
+.primary{background:linear-gradient(180deg,#ffda79,#ffb72d);box-shadow:0 8px 20px #f8ac3140}
+.primary:not(:disabled):active,.secondary:not(:disabled):active{transform:scale(.985)}
+.suspects{width:100%;display:flex;flex-direction:column;gap:9px;max-height:35dvh;overflow:auto}
+.suspect{width:100%;min-height:52px;text-align:left;display:flex;align-items:center;gap:16px;padding:10px 16px;color:#fff;background:#3b2152;border:1px solid #73518e;border-radius:15px;font-size:18px;font-weight:800}
+.suspect span{font-size:24px;color:#d6afea}
+.suspect.selected{border:2px solid #ffc653;background:#624080;box-shadow:0 0 0 3px #ffc65315}
+.suspect.selected span{color:#ffc653}
+.vote-progress{display:flex;flex-direction:column;gap:7px;width:100%;padding:14px 18px;border-radius:18px;background:#42215b}
+.vote-progress span{font-size:11px;font-weight:900;letter-spacing:1.4px;color:#e7b4ff}
+.vote-progress strong{font-size:18px;color:#ffcd64}
+.vote-track{height:9px;width:100%;border-radius:20px;background:#251138;overflow:hidden}
+.vote-track i{display:block;height:100%;border-radius:20px;background:linear-gradient(90deg,#a456ed,#ffcc60);transition:width .35s}
+.vote-timer{font-size:18px;color:#ffcc60;font-weight:900}
+.ballot-list,.score-list{width:100%;display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:50dvh}
+.ballot,.score-line{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-radius:15px;background:#3d2155;border:1px solid #79539650;width:100%;font-size:16px}
+.ballot span{color:#ffca5a;font-size:21px}.ballot strong{color:#ffca5a}
+.unmask-stage{width:100%;flex:1;min-height:170px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border-radius:23px;background:radial-gradient(circle,#633182,#231239);overflow:hidden}
+.unmask-stage img{width:auto;max-width:90%;max-height:42dvh;min-height:0;object-fit:contain;animation:wlPop .65s cubic-bezier(.2,1.5,.4,1)}
+.unmask-stage strong{font-size:clamp(30px,8vw,45px);color:#ffca5a;line-height:1}
+.unmask-stage span{font-size:12px;letter-spacing:2px;font-weight:900}
+@keyframes wlPop{0%{opacity:0;transform:scale(.6) rotate(-12deg)}100%{opacity:1;transform:scale(1) rotate(0)}}
+.guess-clock{font-size:clamp(65px,13dvh,110px);font-weight:900;color:#ffc653;display:flex;flex-direction:column;line-height:1;text-shadow:0 5px 35px #ffc65344}
+.guess-clock small{font-size:13px;letter-spacing:3px;color:#e6c4f6;margin-top:8px}
+.guess-label{width:100%;text-align:left}
+.result-box{width:100%;display:flex;flex-direction:column;align-items:center;gap:9px;background:linear-gradient(135deg,#573071,#31184b);border:1px solid #a576c2;border-radius:21px;padding:22px 12px}
+.result-box span{font-size:12px;letter-spacing:2px;color:#e9baff;font-weight:900}
+.result-box strong{font-size:clamp(28px,7vw,44px);color:#ffca59;overflow-wrap:anywhere}
+.result-box small{font-size:13px;color:#e9d6f1}
+.score-line strong{color:#ffca59;font-size:20px}
+@media(max-height:680px){.suspects{max-height:28dvh}.ballot-list,.score-list{max-height:32dvh}.unmask-stage img{max-height:28dvh}}
+@media(prefers-reduced-motion:reduce){.unmask-stage img{animation:none}.vote-track i{transition:none}}
