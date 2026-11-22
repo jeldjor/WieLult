@@ -31,7 +31,7 @@ jobs:
           import cairosvg
           from pathlib import Path
           svg = Path("public/wielult-icon.svg").read_bytes()
-          for name, size in [("apple-touch-icon.png", 180), ("wielult-icon-192.png", 192), ("wielult-icon-512.png", 512)]:
+          for name, size in [("apple-touch-icon-v2.png", 180), ("wielult-icon-v2-192.png", 192), ("wielult-icon-v2-512.png", 512)]:
               cairosvg.svg2png(bytestring=svg, write_to="dist/" + name, output_width=size, output_height=size)
           PY
       - name: Upload artifact
