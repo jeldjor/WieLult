@@ -24,6 +24,16 @@ jobs:
         run: npm install
       - name: Build
         run: npm run build
+      - name: Generate iPhone and PWA icons
+        run: |
+          python -m pip install --quiet cairosvg
+          python - <<'PY'
+          import cairosvg
+          from pathlib import Path
+          svg = Path("public/wielult-icon.svg").read_bytes()
+          for name, size in [("apple-touch-icon.png", 180), ("wielult-icon-192.png", 192), ("wielult-icon-512.png", 512)]:
+              cairosvg.svg2png(bytestring=svg, write_to="dist/" + name, output_width=size, output_height=size)
+          PY
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
