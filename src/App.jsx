@@ -1,57 +1,473 @@
-import React,{useState,useEffect} from "react";
-import {supabase} from "./supabase";
-import {QRCodeSVG} from "qrcode.react";
-import {ArrowLeft,ArrowRight,Users,Settings2,Copy,Check,Share2,Eye,EyeOff,Trophy,BookOpen} from "lucide-react";
-const rules=[
-["Eén speler is De Lul","Iedereen krijgt hetzelfde geheime woord, behalve De Lul. Die moet bluffen!"],
-["Geef één aanwijzing","Zeg om de beurt één woord hardop. Druk daarna op Klaar. De spreekvolgorde is willekeurig."],
-["Iedereen stemt","Ook De Lul kiest een verdachte. De meerderheid van de gewone spelers moet de echte De Lul aanwijzen."],
-["De ontmaskering","Eerst zie je wie op wie stemde. Daarna wordt De Lul onthuld."],
-["20 seconden om te raden","Na de onthulling mag De Lul het geheime woord typen. Een goede gok levert 2 punten op."],
-["Word De Gouden Lul","Gewone spelers krijgen bij een succesvolle meerderheid én hun eigen goede stem 1 punt. De Lul krijgt 1 extra punt als hij niet is ontmaskerd."]
+import React, { useEffect, useRef, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Copy, QrCode, Settings2, Share2, Users } from "lucide-react";
+import { supabase } from "./supabase";
+
+const assets = import.meta.env.BASE_URL;
+const invite = (new URLSearchParams(location.search).get("join") || "").toUpperCase();
+const validCode = /^[A-Z0-9]{6}$/;
+const roomKey = "wielult-active-room";
+
+const rules = [
+  ["Geheime rollen", "Veeg de aubergine omhoog. Iedereen krijgt hetzelfde woord, behalve De Lul."],
+  ["Aanwijzingen", "Iedereen geeft om de beurt één aanwijzing hardop. De Lul bluft mee."],
+  ["Voorlopige stemming", "Kies op je telefoon wie je verdenkt. Je hebt één minuut en mag overleggen."],
+  ["De Laatste Smoes", "De speler met de meeste stemmen krijgt tien seconden om zich te verdedigen. Bij gelijkspel zijn ze op volgorde aan de beurt. De rest is stil."],
+  ["Definitieve stemming", "Vijf seconden, zonder overleg. Tik om je stem te wijzigen of te stemmen als je nog geen stem hebt. Je vorige stem blijft anders staan."],
+  ["Ontmaskering", "Na de definitieve stemmen onthult de host De Lul. Die krijgt daarna twintig seconden om het geheime woord te raden."],
+  ["Punten en prijzen", "Bij een juiste meerderheid krijgt iedere gewone speler met een goede stem één punt. De Lul krijgt één punt als de meerderheid hem mist en twee voor het juiste woord. Aan het einde worden de prijzen uitgereikt."],
 ];
-const categories=["Alles door elkaar","Eten & drinken","Sport","Dieren","Plaatsen","Films & series","Beroepen","Ondeugend"];
-function Mascot(){return <div className="mascot-scene"><img className="mascot-image" src="https://raw.githubusercontent.com/jeldjor/WieLult/main/WieLult_mascotte_transparant.png" alt="WieLult aubergine-detective met hoed en vergrootglas" loading="eager"/></div>}
-export default function App(){
-const [voteTarget,setVoteTarget]=useState(null),[voteState,setVoteState]=useState({count:0,myVote:null,votes:[]}),[gameState,setGameState]=useState(null),[unmask,setUnmask]=useState(null),[guess,setGuess]=useState(""),[clock,setClock]=useState(Date.now()),[phaseStart,setPhaseStart]=useState(null),[role,setRole]=useState(null),[swipeY,setSwipeY]=useState(0),[turns,setTurns]=useState([]),[roundNumber,setRoundNumber]=useState(1),[revealReady,setRevealReady]=useState(false),[phase,setPhase]=useState("lobby"),[inviteCode,setInviteCode]=useState(()=>new URLSearchParams(window.location.search).get("join")?.toUpperCase()||""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[userId,setUserId]=useState(null),[ready,setReady]=useState(false),[roomId,setRoomId]=useState(null),[screen,setScreen]=useState("home"),[name,setName]=useState(localStorage.getItem("wl-name")||""),[code,setCode]=useState(""),[room,setRoom]=useState(""),[players,setPlayers]=useState([]),[host,setHost]=useState(false),[settings,setSettings]=useState({points:7,rounds:2,hints:true,hintLevel:3,voteTime:60,category:"Alles door elkaar"}),[rule,setRule]=useState(0),[copied,setCopied]=useState(false);
-function go(s){setScreen(s);window.scrollTo(0,0)}
-useEffect(()=>{if(inviteCode&&/^[A-Z0-9]{6}$/.test(inviteCode)){setCode(inviteCode);setScreen("name")}},[]);
-const inviteUrl=room?`${window.location.origin}${import.meta.env.BASE_URL}?join=${encodeURIComponent(room)}`:"";
-async function shareInvite(){if(navigator.share){try{await navigator.share({title:"WieLult?",text:`Speel mee in mijn WieLult-kamer ${room}!`,url:inviteUrl});return}catch(e){if(e.name==="AbortError")return}}await navigator.clipboard?.writeText(inviteUrl);setCopied(true);setTimeout(()=>setCopied(false),1800)}
-function remember(){const n=name.trim();if(!n)return false;localStorage.setItem("wl-name",n);return true}
-async function identity(){const {data:{session}}=await supabase.auth.getSession();if(session?.user)return session.user.id;const {data,error}=await supabase.auth.signInAnonymously();if(error)throw new Error("Anoniem aanmelden is niet beschikbaar: "+error.message);return data.user.id}
-async function refreshRoom(id){const {data}=await supabase.from("wl_rooms").select("phase,settings,round_number,phase_started_at").eq("id",id).single();if(data){setPhase(data.phase);setPhaseStart(data.phase_started_at);setClock(Date.now());setRoundNumber(data.round_number||1);if(data.settings)setSettings(data.settings);if(data.phase==="lobby"){setScreen("lobby");setReady(false);setRevealReady(false)}if(data.phase==="clues"||data.phase==="voting"){const {data:turnState}=await supabase.rpc("wl_turn_state",{p_room:id});if(turnState?.turns)setTurns(turnState.turns);setScreen(data.phase);if(data.phase==="voting"){const {data:v}=await supabase.rpc("wl_vote_status",{p_room:id});if(v)setVoteState(v)}}else if(["vote_results","unmask","guess","scores","finished"].includes(data.phase)){const {data:v}=await supabase.rpc("wl_vote_status",{p_room:id});if(v)setVoteState(v);const {data:g}=await supabase.rpc("wl_score_state",{p_room:id});if(g)setGameState(g);if(["unmask","guess","scores","finished"].includes(data.phase)){const {data:u}=await supabase.rpc("wl_reveal_result",{p_room:id});setUnmask(u)}setScreen(data.phase)}else if(data.phase==="reveal"){const {data:myRole,error:roleError}=await supabase.rpc("wl_my_role",{p_room:id});if(roleError)setError(roleError.message);else if(myRole){setRole(myRole);setScreen("reveal")}}}}
-async function refreshPlayers(id){const {data,error}=await supabase.from("wl_players").select("id,user_id,name,ready,revealed_ready").eq("room_id",id).order("joined_at");if(!error)setPlayers(data||[])}
-async function create(){if(!remember()||busy)return;setBusy(true);setError("");try{const uid=await identity();setUserId(uid);let roomCode,record,err;for(let i=0;i<4;i++){roomCode=Math.random().toString(36).slice(2,8).toUpperCase().padEnd(6,"X");({data:record,error:err}=await supabase.from("wl_rooms").insert({code:roomCode,host_id:uid}).select("id,code").single());if(!err)break}if(err)throw err;const {error:joinErr}=await supabase.rpc("wl_join_room",{p_code:roomCode,p_name:name.trim()});if(joinErr)throw joinErr;setRoom(roomCode);setRoomId(record.id);setHost(true);setReady(false);await refreshPlayers(record.id);await refreshRoom(record.id);go("lobby")}catch(e){setError(e.message)}finally{setBusy(false)}}
-async function join(){if(!remember()||(code.trim()||inviteCode).length!==6||busy)return;setBusy(true);setError("");try{const uid=await identity();setUserId(uid);const {data:id,error:err}=await supabase.rpc("wl_join_room",{p_code:code.trim()||inviteCode,p_name:name.trim()});if(err)throw err;setRoom(code.trim()||inviteCode);setRoomId(id);setHost(false);setReady(false);await refreshPlayers(id);await refreshRoom(id);go("lobby")}catch(e){setError(e.message)}finally{setBusy(false)}}
-async function toggleReady(){if(!roomId||!userId)return;setBusy(true);setError("");try{const {error:err}=await supabase.rpc("wl_ready",{p_room:roomId,p_ready:!ready});if(err)throw err;setReady(!ready);await refreshPlayers(roomId);await refreshRoom(roomId)}catch(e){setError(e.message)}finally{setBusy(false)}}
-async function finishReveal(){if(!roomId||revealReady)return;setBusy(true);setError("");const {error:err}=await supabase.rpc("wl_reveal_ready",{p_room:roomId});if(err)setError(err.message);else{setRevealReady(true);setSwipeY(0);await refreshPlayers(roomId);await refreshRoom(roomId)}setBusy(false)}
-function swipeStart(e){if(revealReady)return;e.preventDefault();e.currentTarget.setPointerCapture?.(e.pointerId);e.currentTarget.dataset.startY=String(e.clientY);e.currentTarget.dataset.dragging="1"}
-function swipeMove(e){if(revealReady||e.currentTarget.dataset.dragging!=="1")return;e.preventDefault();const start=Number(e.currentTarget.dataset.startY);const height=e.currentTarget.getBoundingClientRect().height;setSwipeY(Math.min(100,Math.max(0,(start-e.clientY)/Math.max(1,height)*125)))}
-function swipeEnd(e){if(e?.currentTarget)e.currentTarget.dataset.dragging="0";setSwipeY(0)}
-async function finishTurn(){if(!roomId||busy)return;setBusy(true);setError("");const {error:err}=await supabase.rpc("wl_finish_turn",{p_room:roomId});if(err)setError(err.message);await refreshRoom(roomId);setBusy(false)}
-async function submitVote(){if(!voteTarget||voteState.myVote||busy)return;setBusy(true);setError("");const {error:err}=await supabase.rpc("wl_vote",{p_room:roomId,p_target:voteTarget});if(err)setError(err.message);await refreshRoom(roomId);setBusy(false)}
-async function advance(){if(busy)return;setBusy(true);setError("");const {error:err}=await supabase.rpc("wl_advance",{p_room:roomId});if(err)setError(err.message);await refreshRoom(roomId);setBusy(false)}
-async function submitGuess(){if(busy)return;setBusy(true);setError("");const {error:err}=await supabase.rpc("wl_finish_guess",{p_room:roomId,p_guess:guess});if(err)setError(err.message);await refreshRoom(roomId);setBusy(false)}
-async function nextRound(){if(busy)return;setBusy(true);setError("");const {error:err}=await supabase.rpc("wl_next_round",{p_room:roomId});if(err)setError(err.message);else{setReady(false);setRevealReady(false);setRole(null);setVoteTarget(null);setVoteState({count:0,myVote:null,votes:[]});setGuess("");setUnmask(null);setGameState(null);await refreshPlayers(roomId);await refreshRoom(roomId);go("lobby")}setBusy(false)}
-useEffect(()=>{if(!roomId||!["voting","guess"].includes(phase))return;const t=setInterval(()=>setClock(Date.now()),500);return()=>clearInterval(t)},[roomId,phase]);
-const remaining=(duration)=>Math.max(0,Math.ceil((new Date(phaseStart||Date.now()).getTime()+duration*1000-clock)/1000));
-async function changeSetting(key,value){if(!host||phase!=="lobby")return;const next={...settings,[key]:value};setSettings(next);const {error:err}=await supabase.rpc("wl_set_settings",{p_room:roomId,p_settings:next});if(err){setError(err.message);await refreshRoom(roomId)}}
-useEffect(()=>{if(!roomId)return;const update=()=>{refreshPlayers(roomId);refreshRoom(roomId)};const ch=supabase.channel("wl-lobby-"+roomId).on("postgres_changes",{event:"*",schema:"public",table:"wl_players",filter:"room_id=eq."+roomId},update).on("postgres_changes",{event:"UPDATE",schema:"public",table:"wl_rooms",filter:"id=eq."+roomId},update).subscribe();const interval=setInterval(update,4000);return()=>{clearInterval(interval);supabase.removeChannel(ch)}},[roomId]);
-function copy(){navigator.clipboard?.writeText(room).then(()=>{setCopied(true);setTimeout(()=>setCopied(false),1800)})}
-return <main className="shell">
-<header><button className="back" onClick={()=>go("home")} aria-label="Terug"><ArrowLeft size={22}/></button><span className="wordmark">Wie<span>Lult</span>?</span><span className="header-dot" aria-hidden="true">✦</span></header>
-{screen==="home"&&<section className="home"><div className="spark">WEET JIJ WIE ER LULT?</div><Mascot/><h1>Wie<span>Lult</span>?</h1><p className="headline">Iedereen krijgt ’m.<br/><strong>Behalve één.</strong></p><p className="tagline">Praat jezelf eruit. Of juist erin.</p><div className="actions"><button className="primary" onClick={()=>go("name")}>BEGIN MAAR <ArrowRight size={20}/></button><button className="secondary" onClick={()=>{setRule(0);go("rules")}}><BookOpen size={18}/> Hoe werkt het?</button></div></section>}
-{screen==="name"&&<section className="panel"><h2>Hoe mogen we je noemen?</h2><p>Je echte naam mag. Hoeft niet.</p><label>JOUW NAAM<input maxLength={20} placeholder="Bijv. Joey" value={name} onChange={e=>setName(e.target.value)}/></label><button className="primary" disabled={!name.trim()} onClick={()=>go(inviteCode?"choose":"choose")}>VERDER <ArrowRight size={18}/></button></section>}
-{screen==="choose"&&<section className="panel"><h2>Daar ben je, {name}.</h2><p>Neem het voortouw. Of meng je in het gezelschap.</p><button className="primary" disabled={busy} onClick={create}><Users size={18}/> IK REGEL HET</button>{error&&<p role="alert" style={{color:"#ffb4b4"}}>{error}</p>}{inviteCode&&<p className="muted">Je bent uitgenodigd voor kamer <strong>{inviteCode}</strong>. Vul hieronder je naam in en schuif aan.</p>}<div className="or">OF</div><label>KAMERCODE<input placeholder="BIJV. A3K9XZ" maxLength={8} value={code||inviteCode} onChange={e=>{setInviteCode("");setCode(e.target.value.toUpperCase())}}/></label><button className="secondary" disabled={busy} onClick={join}>SCHUIF AAN <ArrowRight size={18}/></button></section>}
-{screen==="rules"&&<section className="panel rule"><div className="progress">{rules.map((_,i)=><span key={i} className={i<=rule?"active":""}/>)}</div><span className="step">SPELUITLEG {rule+1} / {rules.length}</span><div className="rule-emoji">{["🍆","🗣️","🗳️","👀","⏱️","🏆"][rule]}</div><h2>{rules[rule][0]}</h2><p>{rules[rule][1]}</p><div className="buttonrow"><button className="secondary" disabled={rule===0} onClick={()=>setRule(rule-1)}>Vorige</button><button className="primary" onClick={()=>rule===rules.length-1?go("home"):setRule(rule+1)}>{rule===rules.length-1?"BEGREPEN!":"VOLGENDE"} <ArrowRight size={18}/></button></div></section>}
-{screen==="lobby"&&<section className="panel"><span className="step">KAMER</span><h2>Wie schuift er aan?</h2><p>Stuur de code rond. Hoe meer zielen, hoe meer verdenking.</p>{error&&<p role="alert" style={{color:"#ffb4b4"}}>{error}</p>}<div className="roomcode" onClick={copy}>{room} {copied?<Check size={22}/>:<Copy size={22}/>}</div><div className="invite-panel"><div className="qr-wrap"><QRCodeSVG value={inviteUrl} size={184} marginSize={2} bgColor="#ffffff" fgColor="#271039" aria-label="QR-code om aan deze WieLult-kamer deel te nemen"/></div><p className="muted">Laat je vrienden deze QR-code scannen. De kamercode wordt automatisch ingevuld.</p><button className="secondary" onClick={shareInvite}><Share2 size={18}/> DEEL VIA WHATSAPP OF LINK</button></div><div className="sectionhead"><h3><Users size={19}/> Spelers ({players.length}/3 minimaal) · {players.filter(p=>p.ready).length}/{players.length} READY</h3></div>{players.map(p=><div className="player" key={p.id}><span>👤 {p.name}</span><span className="pill">{p.ready?"READY":p.user_id===userId&&host?"HOST":"WACHT"}</span></div>)}<details className="lobby-settings"><summary><Settings2 size={19}/> Spelinstellingen {host?"(host kan wijzigen)":"(alleen lezen)"}</summary><label>PUNTEN OM TE WINNEN<select value={settings.points} disabled={!host} onChange={e=>changeSetting("points",Number(e.target.value))}>{[5,7,10,15].map(v=><option key={v} value={v}>{v} punten{v===7?" (standaard)":""}</option>)}</select></label><label>WOORDRONDES<select value={settings.rounds} disabled={!host} onChange={e=>changeSetting("rounds",Number(e.target.value))}>{[1,2,3].map(v=><option key={v} value={v}>{v}</option>)}</select></label><label>CATEGORIE<select value={settings.category} disabled={!host} onChange={e=>changeSetting("category",e.target.value)}>{categories.map(v=><option key={v}>{v}</option>)}</select></label><label>STEMTIJD<select value={settings.voteTime} disabled={!host} onChange={e=>changeSetting("voteTime",Number(e.target.value))}>{[30,60,90,120,150,180,210,240,270,300].map(v=><option key={v} value={v}>{v} seconden</option>)}</select></label><label className="toggle">GEDEELDE HINT <input type="checkbox" checked={settings.hints} disabled={!host} onChange={e=>changeSetting("hints",e.target.checked)}/></label>{settings.hints&&<label>HINT-NIVEAU: {settings.hintLevel}<input type="range" min="1" max="5" value={settings.hintLevel} disabled={!host} onChange={e=>changeSetting("hintLevel",Number(e.target.value))}/></label>}</details><button className="primary" disabled={busy} onClick={toggleReady}>{ready?"READY ✓ — ANNULEREN":"IK BEN READY"}</button><p className="muted">Vanaf 3 spelers: zodra iedereen READY is, begint de ronde automatisch.</p></section>}
-{screen==="reveal"&&<section className="panel reveal-panel"><span className="step">RONDE {roundNumber} · GEHEIME ROL</span><h2>Wat heb jij in handen?</h2><p className="reveal-instruction">Veeg over de aubergine van onder naar boven. Alleen jij ziet wat eronder zit.</p><div className="eggplant-swipe character-peel" onPointerDown={swipeStart} onPointerMove={swipeMove} onPointerUp={swipeEnd} onPointerCancel={swipeEnd} onLostPointerCapture={swipeEnd} onContextMenu={e=>e.preventDefault()} aria-label="Veeg de schil van het auberginepoppetje omhoog om je rol te zien"><img className="peel-character" src="https://raw.githubusercontent.com/jeldjor/WieLult/main/WieLult_mascotte_transparant.png" alt="WieLult aubergine-mascotte" draggable="false"/><div className="peel-body"><div className="peel-cream" style={{clipPath:`inset(${100-swipeY}% 0 0 0)`}}><div className="peel-role"><span>{role?.isImpostor?"JOUW ROL":"JOUW WOORD"}</span><strong>{role?.isImpostor?"DE LUL":role?.word||"—"}</strong>{role?.hint&&<small>HINT · {role.hint}</small>}</div></div><div className="peel-flap" style={{transform:`translateY(-${swipeY*.86}%) scaleY(${1+swipeY*.002})`,opacity:swipeY>95?.25:1}}><span className="peel-gloss"/></div></div>{swipeY<8&&<div className="eggplant-swipe-tip">↑ VEEG DE SCHIL OMHOOG ↑</div>}</div><p className="muted">Laat los om je geheim weer te verbergen.</p><button className="primary" disabled={busy||revealReady} onClick={finishReveal}>{revealReady?"KLAAR ✓ — WACHT OP DE REST":"IK HEB HET GEZIEN ✓"}</button><p className="muted">{players.filter(p=>p.revealed_ready).length}/{players.length} spelers klaar</p>{error&&<p role="alert">{error}</p>}</section>}
-{screen==="clues"&&<section className="panel reveal-panel"><span className="step">RONDE {roundNumber} · AANWIJZINGEN</span><h2>Wie lult zich eruit?</h2><p>Zeg één aanwijzing hardop als je aan de beurt bent.</p>{(()=>{const current=turns.find(t=>!t.finished);const index=turns.findIndex(t=>!t.finished);return <><div className="turn-current"><span>NU AAN DE BEURT</span><strong>{current?.name||"Even wachten…"}</strong><small>Beurt {Math.max(1,index+1)} van {turns.length}</small></div><div className="turn-order">{turns.map(t=><span key={t.index} className={t.finished?"done":current?.index===t.index?"active":""}>{t.finished?"✓ ":""}{t.name}</span>)}</div><button className="primary" disabled={busy||!current||current.userId!==userId} onClick={finishTurn}>{current?.userId===userId?"AANWIJZING GEGEVEN — KLAAR ✓":"WACHT OP "+(current?.name||"DE VOLGENDE")}</button></>})()}{error&&<p role="alert">{error}</p>}</section>}
-{screen==="voting"&&<section className="panel reveal-panel"><span className="step">RONDE {roundNumber} · STEMFASE</span><h2>Wie is De Lul?</h2><p>Wie lult zich hier uit? Kies jouw verdachte.</p><div className="vote-progress"><span>DE LUL-O-METER</span><strong>{voteState.count}/{players.length} stemmen binnen</strong><div className="vote-track"><i style={{width:`${players.length?100*voteState.count/players.length:0}%`}}/></div></div><div className="vote-timer">⏱ {remaining(Number(settings.voteTime)||60)} seconden</div><div className="suspects">{players.map(p=><button key={p.user_id} className={`suspect ${voteTarget===p.user_id?"selected":""}`} disabled={!!voteState.myVote} onClick={()=>setVoteTarget(p.user_id)}><span>{voteTarget===p.user_id?"◉":"○"}</span>{p.name}</button>)}</div><button className="primary" disabled={busy||!voteTarget||!!voteState.myVote} onClick={submitVote}>{voteState.myVote?"STEM DEFINITIEF ✓":"STEM DEFINITIEF MAKEN"}</button><p className="muted">Een bevestigde stem kun je niet meer wijzigen. Stemmen blijven geheim.</p>{remaining(Number(settings.voteTime)||60)===0&&<button className="secondary" disabled={busy} onClick={advance}>STEMTIJD VOORBIJ — VERDER</button>}{error&&<p role="alert">{error}</p>}</section>}
-{screen==="vote_results"&&<section className="panel reveal-panel"><span className="step">DE STEMMEN ZIJN GETELD</span><h2>Wie verdacht wie?</h2><p>De kaarten liggen op tafel. Maar wie is écht De Lul?</p><div className="ballot-list">{voteState.votes.map((v,i)=><div className="ballot" key={i}><b>{players.find(p=>p.user_id===v.voter)?.name||"Speler"}</b><span>→</span><strong>{players.find(p=>p.user_id===v.target)?.name||"Speler"}</strong></div>)}</div>{host?<button className="primary" disabled={busy} onClick={advance}>ONTMASKER DE LUL 🍆</button>:<p className="muted">De host start de ontmaskering…</p>}{error&&<p role="alert">{error}</p>}</section>}
-{screen==="unmask"&&<section className="panel reveal-panel"><span className="step">HET MOMENT VAN DE WAARHEID</span><h2>De Lul is…</h2><div className="unmask-stage"><img src="https://raw.githubusercontent.com/jeldjor/WieLult/main/WieLult_mascotte_transparant.png" alt="WieLult mascotte"/><strong>{players.find(p=>p.user_id===unmask?.impostorId)?.name||"..."}</strong><span>🍆 BETRAPT!</span></div>{host?<button className="primary" disabled={busy} onClick={advance}>LAAT DE LUL RADEN →</button>:<p className="muted">Wacht tot de host doorgaat…</p>}{error&&<p role="alert">{error}</p>}</section>}
-{screen==="guess"&&<section className="panel reveal-panel"><span className="step">DE LAATSTE KANS</span><h2>Raad het woord!</h2><p>De Lul krijgt 20 seconden. Weet je waar iedereen het over had?</p><div className="guess-clock">{remaining(20)}<small>SECONDEN</small></div>{userId===unmask?.impostorId?<><label className="guess-label">JOUW GOK<input value={guess} onChange={e=>setGuess(e.target.value)} maxLength={60} placeholder="Wat was het geheime woord?"/></label><button className="primary" disabled={busy||!guess.trim()||remaining(20)===0} onClick={submitGuess}>DIT IS MIJN GOK ✓</button></>:<p className="muted">De Lul denkt na… Dat kan even duren.</p>}{remaining(20)===0&&<button className="secondary" disabled={busy} onClick={advance}>TIJD IS OM — TOON PUNTEN</button>}{error&&<p role="alert">{error}</p>}</section>}
-{["scores","finished"].includes(screen)&&<section className="panel reveal-panel"><span className="step">{screen==="finished"?"EINDE SPEL":"RONDE "+roundNumber+" AFGEROND"}</span><h2>{screen==="finished"?"De Gouden Lul!":"De punten zijn binnen!"}</h2><div className="result-box"><span>HET GEHEIME WOORD</span><strong>{gameState?.result?.word||"—"}</strong><small>{gameState?.result?.guessed?"De Lul heeft het geraden!":"De Lul heeft het woord niet geraden."}</small><small>{gameState?.result?.exposed?"De Lul is ontmaskerd!":"De Lul kwam ermee weg!"}</small></div><div className="score-list">{(gameState?.scores||[]).map((p,i)=><div key={p.userId} className="score-line"><span>{i===0?"🏆 ":""}{p.name}</span><strong>{p.score} PT</strong></div>)}</div>{host&&screen==="scores"&&<button className="primary" disabled={busy} onClick={nextRound}>VOLGENDE RONDE →</button>}{screen==="finished"&&<button className="primary" onClick={()=>go("home")}>NIEUW SPEL 🍆</button>}{!host&&screen==="scores"&&<p className="muted">Wacht tot de host de volgende ronde start.</p>}{error&&<p role="alert">{error}</p>}</section>}
-</main>
+
+const awardTitles = [
+  ["De Gouden Lul", "Winnaar van het spel"],
+  ["Meesterlul", "Meeste punten als De Lul"],
+  ["Lulfluisteraar", "Meeste goede stemmen"],
+  ["Gladde Lul", "Vaakst aan de meerderheid ontsnapt"],
+  ["Ongelul", "Meeste onterechte stemmen gekregen"],
+  ["Slimme Lul", "Meeste geheime woorden geraden"],
+  ["Prutslul", "Laagste score"],
+  ["Smoesjeskoning", "Meeste stemmen afgeschud na een smoes"],
+];
+
+async function play(action, code = "", payload = {}) {
+  const { data, error } = await supabase.rpc("wl18_play", { p_action: action, p_code: code, p_data: payload });
+  if (error) throw error;
+  return { ...data, receivedAt: Date.now() };
+}
+
+async function ensureSession() {
+  const { data } = await supabase.auth.getSession();
+  if (data.session) return;
+  const { error } = await supabase.auth.signInAnonymously();
+  if (error) throw error;
+}
+
+function readValue(storage, key, fallback = "") {
+  try { return storage.getItem(key) || fallback; } catch { return fallback; }
+}
+
+function writeValue(storage, key, value) {
+  try {
+    if (value) storage.setItem(key, value);
+    else storage.removeItem(key);
+  } catch {
+    // The game remains playable when browser storage is disabled.
+  }
+}
+
+function useRoom() {
+  const [game, setGame] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [clock, setClock] = useState(Date.now);
+  const request = useRef(false);
+  const generation = useRef(0);
+  const deadlineReached = useRef("");
+
+  const code = game?.code;
+  const phase = game?.phase;
+  const deadline = game?.deadline;
+  const localDeadline = deadline
+    ? game.receivedAt + Date.parse(deadline) - Date.parse(game.serverTime)
+    : null;
+
+  function accept(result) {
+    setClock(Date.now());
+    setGame(result);
+    setError(result.notice || "");
+  }
+
+  async function act(action, payload = {}, joinCode = code) {
+    if (request.current === "action") return;
+    request.current = "action";
+    const version = ++generation.current;
+    setError("");
+    setBusy(true);
+    try {
+      if (action === "create" || action === "join") await ensureSession();
+      const result = await play(action, joinCode, { phase, round: game?.round, ...payload });
+      if (generation.current !== version) return;
+      accept(result);
+      writeValue(sessionStorage, roomKey, result.code);
+      return result;
+    } catch (problem) {
+      if (generation.current === version) setError(problem.message || "Verbinding kwijt. Probeer opnieuw.");
+    } finally {
+      if (generation.current === version) {
+        request.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
+  function leave() {
+    generation.current += 1;
+    request.current = false;
+    writeValue(sessionStorage, roomKey, "");
+    setGame(null);
+    setError("");
+    setBusy(false);
+  }
+
+  useEffect(() => {
+    const saved = readValue(sessionStorage, roomKey);
+    if (!saved || (validCode.test(invite) && invite !== saved)) return;
+    let active = true;
+    const version = generation.current;
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!data.session || !active) return;
+      try {
+        const resumed = await play("snapshot", saved);
+        if (active && generation.current === version) accept(resumed);
+      } catch {
+        if (active && generation.current === version) writeValue(sessionStorage, roomKey, "");
+      }
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!code) return;
+    let active = true;
+    async function refresh() {
+      if (request.current) return;
+      request.current = "poll";
+      const version = generation.current;
+      try {
+        const result = await play("snapshot", code);
+        if (active && generation.current === version) accept(result);
+      } catch {
+        if (active && generation.current === version) setError("Verbinding weg. We proberen opnieuw.");
+      } finally {
+        if (generation.current === version && request.current === "poll") request.current = false;
+      }
+    }
+    const interval = setInterval(refresh, deadline ? 500 : 950);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [code, phase, deadline]);
+
+  useEffect(() => {
+    if (!localDeadline) return;
+    const interval = setInterval(() => setClock(Date.now()), 100);
+    return () => clearInterval(interval);
+  }, [Boolean(localDeadline)]);
+
+  useEffect(() => {
+    if (!localDeadline || clock < localDeadline || deadlineReached.current === deadline || request.current) return;
+    deadlineReached.current = deadline;
+    void act("snapshot");
+  }, [clock, localDeadline, deadline]);
+
+  return {
+    game, act, leave, error, busy,
+    seconds: localDeadline ? Math.max(0, Math.ceil((localDeadline - clock) / 1000)) : null,
+  };
+}
+
+function Action({ children, secondary = false, ...props }) {
+  return <button className={secondary ? "button secondary" : "button primary"} {...props}>{children}</button>;
+}
+
+function Mascot({ className = "" }) {
+  return <img className={`mascot ${className}`} src={`${assets}wielult-mascot.webp`} alt="Ondeugend auberginepoppetje met zonnebril" draggable="false" />;
+}
+
+function Pages({ items, render, size = 6, className = "" }) {
+  const [page, setPage] = useState(0);
+  const last = Math.max(0, Math.ceil(items.length / size) - 1);
+  const start = Math.min(page, last);
+  return <div className={`pages ${className}`}>
+    <div className="page-items">{items.slice(start * size, (start + 1) * size).map(render)}</div>
+    {last > 0 && <div className="pagination">
+      <button aria-label="Vorige pagina" disabled={start === 0} onClick={() => setPage(start - 1)}><ChevronLeft size={18}/></button>
+      <span>{start + 1} / {last + 1}</span>
+      <button aria-label="Volgende pagina" disabled={start === last} onClick={() => setPage(start + 1)}><ChevronRight size={18}/></button>
+    </div>}
+  </div>;
+}
+
+function Timer({ seconds, duration }) {
+  return <div className="timer" aria-label="Resterende tijd">
+    <strong>{seconds}<span>s</span></strong>
+    <div className="timer-track"><div style={{ width: `${100 * seconds / duration}%` }} /></div>
+  </div>;
+}
+
+function RoleCard({ role, seen, onSeen, busy }) {
+  const [distance, setDistance] = useState(0);
+  const [toggled, setToggled] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const start = useRef(null);
+
+  function slide(event) {
+    if (start.current === null) return;
+    const next = Math.max(0, Math.min(1, (start.current - event.clientY) / 76));
+    setDistance(next);
+    if (next >= .8) setOpened(true);
+  }
+
+  function hide() {
+    start.current = null;
+    setDistance(0);
+  }
+
+  if (seen) return <div className="waiting"><Check size={30}/><strong>Jouw geheim is veilig.</strong><p>Wacht tot iedereen zijn rol heeft bekeken.</p></div>;
+
+  const shown = toggled || distance >= .8;
+  return <>
+    <div className="role-card" onPointerDown={(event) => {
+      start.current = event.clientY;
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }} onPointerMove={slide} onPointerUp={hide} onPointerCancel={hide} onLostPointerCapture={hide} onContextMenu={(event) => event.preventDefault()}>
+      {shown && <div className="secret">
+        <span>{role?.impostor ? "JOUW ROL" : "JOUW WOORD"}</span>
+        <strong>{role?.impostor ? "DE LUL" : role?.word}</strong>
+        {role?.hint && <p>Hint · {role.hint}</p>}
+      </div>}
+      <div className="peel" aria-hidden="true" style={{ transform: `translateY(-${toggled ? 115 : distance * 100}%)` }}>
+        <Mascot />
+        <span>↑ Veeg omhoog</span>
+      </div>
+    </div>
+    <button className="text-button" onClick={() => { setToggled(!toggled); setOpened(true); }}>
+      {toggled ? "Verberg mijn rol" : "Tik om mijn rol te zien"}
+    </button>
+    <Action disabled={busy || !opened} onClick={onSeen}>Ik heb het gezien <Check size={18}/></Action>
+  </>;
+}
+
+function Lobby({ game, busy, act }) {
+  const [view, setView] = useState("players");
+  const [message, setMessage] = useState("");
+  const host = game.myId === game.hostId;
+  const ready = game.players.find((player) => player.id === game.myId)?.ready;
+  const readyCount = game.players.filter((player) => player.ready).length;
+  const canStart = game.players.length >= 3 && game.players.every((player) => player.ready || player.id === game.hostId);
+  const inviteUrl = new URL(assets, location.origin);
+  inviteUrl.searchParams.set("join", game.code);
+
+  async function copy(value) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setMessage("Gekopieerd ✓");
+    } catch {
+      setMessage(`Kamercode ${game.code}`);
+    }
+  }
+
+  async function share() {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Speel WieLult 18+", url: inviteUrl.href });
+        return;
+      } catch (problem) {
+        if (problem.name === "AbortError") return;
+      }
+    }
+    await copy(inviteUrl.href);
+  }
+
+  return <>
+    <div className="heading"><span className="eyebrow">JOUW SPELKAMER</span><h2>{view === "settings" ? "Spelinstellingen" : "Wie schuift er aan?"}</h2></div>
+    <div className="lobby-tabs" aria-label="Kamerweergave">
+      <button aria-pressed={view === "players"} onClick={() => setView("players")}><Users size={17}/> Spelers</button>
+      <button aria-pressed={view === "invite"} onClick={() => setView("invite")}><QrCode size={17}/> QR-code</button>
+      <button aria-pressed={view === "settings"} onClick={() => setView("settings")}><Settings2 size={17}/> Regels</button>
+    </div>
+    {view === "invite" ? <div className="invite">
+      <QRCodeSVG value={inviteUrl.href} size={160} marginSize={2} aria-label="Scan de QR-code om mee te spelen" />
+      <button className="text-button code" onClick={() => copy(game.code)}>{game.code} <Copy size={16}/></button>
+      <Action secondary onClick={share}>Deel uitnodiging <Share2 size={17}/></Action>
+      {message && <small role="status">{message}</small>}
+    </div> : view === "settings" ? <div className="settings">
+      <label>Punten om te winnen<select disabled={!host || busy} value={game.goal} onChange={(event) => act("settings", { goal: Number(event.target.value) })}>
+        {[5, 7, 10, 15].map((goal) => <option key={goal} value={goal}>{goal} punten</option>)}
+      </select></label>
+      <label>Aanwijzingen per speler<select disabled={!host || busy} value={game.passes} onChange={(event) => act("settings", { passes: Number(event.target.value) })}>
+        {[1, 2, 3].map((passes) => <option key={passes} value={passes}>{passes}</option>)}
+      </select></label>
+      <label className="check"><input type="checkbox" disabled={!host || busy} checked={game.hints} onChange={(event) => act("settings", { hints: event.target.checked })}/> Gedeelde hint tonen</label>
+    </div> : <>
+      <button className="code" onClick={() => copy(game.code)} aria-label="Kopieer kamercode">{game.code} <Copy size={16}/></button>
+      <p className="lobby-status">{message || `${readyCount}/${game.players.length} klaar · minimaal 3 spelers`}</p>
+      <Pages items={game.players} size={5} render={(player) => <div key={player.id} className="row"><strong>{player.name}</strong><small>{player.id === game.hostId ? "Host" : player.ready ? "Klaar ✓" : "Wacht"}</small></div>}/>
+      {host
+        ? <Action onClick={() => act("start")} disabled={!canStart || busy}>Start de ronde <ArrowRight size={18}/></Action>
+        : <Action onClick={() => act("ready", { ready: !ready })} disabled={busy}>{ready ? "Klaar ✓ · wijzigen" : "Ik ben klaar"} <Check size={18}/></Action>}
+      <p className="lobby-status">{host ? canStart ? "Iedereen is klaar." : "Nodig je vrienden uit en wacht tot ze klaar zijn." : "De host start de ronde zodra iedereen klaar is."}</p>
+    </>}
+  </>;
+}
+
+function Round({ game, seconds, busy, act, leave }) {
+  const host = game.hostId === game.myId;
+  const name = (id) => game.players.find((player) => player.id === id)?.name || "Speler";
+  const [guess, setGuess] = useState("");
+  const [tab, setTab] = useState("scores");
+  const totalTurns = game.turns.length * game.passes;
+  const activePlayer = game.turns[(game.turn - 1) % game.turns.length];
+  const myTurn = activePlayer === game.myId;
+  const finalVote = game.phase === "final";
+  const sortedScores = [...game.players].sort((a, b) => b.score - a.score);
+
+  switch (game.phase) {
+    case "reveal":
+      return <>
+        <div className="heading"><span className="eyebrow">RONDE {game.round}</span><h2>Jouw geheime rol</h2><p>Kijk zelf. De rest kijkt weg.</p></div>
+        <RoleCard role={game.role} seen={!game.role} busy={busy} onSeen={() => act("seen")}/>
+        <p>{game.players.filter((player) => player.seen).length}/{game.players.length} hebben gekeken</p>
+      </>;
+    case "clues":
+      return <>
+        <div className="heading"><span className="eyebrow">RONDE {game.round} · AANWIJZINGEN</span><h2>Wie lult zich eruit?</h2><p>Geef één aanwijzing hardop als je aan de beurt bent.</p></div>
+        <div className="focus"><span>NU AAN DE BEURT</span><strong>{myTurn ? "Jij!" : name(activePlayer)}</strong><small>Beurt {game.turn} van {totalTurns}</small></div>
+        <Action disabled={busy || !myTurn} onClick={() => act("turn", { turn: game.turn })}>{myTurn ? "Aanwijzing gegeven" : "Wacht op je beurt"} <Check size={18}/></Action>
+      </>;
+    case "preliminary":
+    case "final": {
+      const suspects = game.players.filter((player) => player.id !== game.myId);
+      const vote = (id) => act("vote", { target: id });
+      return <>
+        <div className="heading"><span className="eyebrow">{finalVote ? "DEFINITIEVE STEMMING" : "VOORLOPIGE STEMMING"}</span>
+          <h2>{finalVote ? "Stem in stilte" : "Wie is De Lul?"}</h2>
+          <p>{finalVote ? "Tik om je stem te wijzigen. Anders blijft je eerste stem staan." : "Kies een verdachte. Je mag hardop overleggen."}</p>
+        </div>
+        <Timer seconds={seconds} duration={finalVote ? 5 : 60}/>
+        <Pages items={suspects} size={8} className="suspects" render={(player) =>
+          <button type="button" className="suspect" key={player.id} aria-pressed={game.myVote === player.id}
+            disabled={busy || seconds === 0} onClick={() => vote(player.id)}>
+            {game.myVote === player.id && <Check size={16} aria-hidden="true"/>}<span>{player.name}</span>
+          </button>
+        }/>
+        <p role="status">{game.myVote ? `Jouw stem · ${name(game.myVote)}` : "Tik op een naam om te stemmen."}</p>
+      </>;
+    }
+    case "defense":
+      return <>
+        <div className="heading"><span className="eyebrow">VERDEDIGING {game.defenseNumber}/{game.defenseCount}</span><h2>De Laatste Smoes</h2></div>
+        <Timer seconds={seconds} duration={10}/>
+        <div className="focus"><span>HEEFT HET WOORD</span><strong>{game.defender === game.myId ? "Jij!" : name(game.defender)}</strong></div>
+        <p>{game.defender === game.myId ? "Tien seconden. Praat je hier maar uit." : "Luister. De rest houdt zich stil."}</p>
+      </>;
+    case "results":
+      return <>
+        <div className="heading"><span className="eyebrow">DEFINITIEVE STEMMEN</span><h2>Wie stemde op wie?</h2></div>
+        {game.votes.length
+          ? <Pages items={game.votes} size={6} render={(vote) => <div className="row ballot" key={vote.voter}><span>{name(vote.voter)}</span><ArrowRight size={15}/><strong>{name(vote.target)}</strong></div>}/>
+          : <p>Er zijn geen stemmen uitgebracht.</p>}
+        {host ? <Action disabled={busy} onClick={() => act("unmask")}>Ontmasker De Lul <ArrowRight size={18}/></Action> : <p>De host onthult zo De Lul.</p>}
+      </>;
+    case "unmask":
+      return <>
+        <div className="heading"><span className="eyebrow">ONTMASKERING</span><h2>De Lul is…</h2></div>
+        <Mascot className="reveal-mascot" />
+        <div className="focus"><strong>{name(game.impostorId)}</strong></div>
+        {host ? <Action disabled={busy} onClick={() => act("guess_start")}>Start de 20 seconden <ArrowRight size={18}/></Action> : <p>De host start de laatste kans.</p>}
+      </>;
+    case "guess":
+      return <>
+        <div className="heading"><span className="eyebrow">LAATSTE KANS</span><h2>Raad het woord</h2><p>Het juiste woord levert twee punten op.</p></div>
+        <Timer seconds={seconds} duration={20}/>
+        {game.myId === game.impostorId
+          ? <form onSubmit={(event) => { event.preventDefault(); if (guess.trim() && seconds > 0) act("guess", { guess }); }}>
+            <label>Jouw gok<input value={guess} onChange={(event) => setGuess(event.target.value)} placeholder="Eén woord" maxLength={80} autoComplete="off" autoCorrect="off" spellCheck={false}/></label>
+            <Action disabled={busy || !guess.trim() || seconds === 0}>Verstuur mijn gok <Check size={18}/></Action>
+          </form>
+          : <div className="focus"><strong>{name(game.impostorId)}</strong><small>Is aan het raden…</small></div>}
+      </>;
+    case "scores":
+    case "finished": {
+      const finished = game.phase === "finished";
+      const awards = awardTitles.flatMap(([title, description], index) => {
+        const names = game.awards?.[index + 1];
+        return names ? [{ title, description, names }] : [];
+      });
+      return <>
+        <div className="heading"><span className="eyebrow">{finished ? "EINDE SPEL" : `RONDE ${game.round} AFGEROND`}</span><h2>{finished ? "De Gouden Lul" : "De punten zijn binnen"}</h2></div>
+        {finished
+          ? <div className="lobby-tabs"><button aria-pressed={tab === "scores"} onClick={() => setTab("scores")}>Punten</button><button aria-pressed={tab === "awards"} onClick={() => setTab("awards")}>Prijzen</button></div>
+          : <div className="focus result"><span>HET GEHEIME WOORD</span><strong>{game.result?.word}</strong><small>{game.result?.guessed ? "De Lul raadde het woord." : "De Lul miste het woord."} {game.result?.exposed ? "De meerderheid had De Lul door." : "De Lul kwam ermee weg."}</small></div>}
+        {finished && tab === "awards"
+          ? <Pages key="awards" items={awards} size={3} render={(award) => <div key={award.title} className="row award"><div><strong>{award.title}</strong><small>{award.description}</small></div><b>{award.names.join(", ")}</b></div>}/>
+          : <Pages key="scores" items={sortedScores} size={finished ? 7 : 4} render={(player) => <div key={player.id} className="row"><span>{player.name}</span><strong>{player.score} pt</strong></div>}/>}
+        {finished
+          ? <Action onClick={leave}>Nieuw spel <ArrowRight size={18}/></Action>
+          : host
+            ? <Action disabled={busy} onClick={() => act("next")}>Volgende ronde <ArrowRight size={18}/></Action>
+            : <p>De host start de volgende ronde.</p>}
+      </>;
+    }
+    default:
+      return null;
+  }
+}
+
+export default function App() {
+  const { game, act, leave, error, busy, seconds } = useRoom();
+  const invited = validCode.test(invite);
+  const [screen, setScreen] = useState(invited ? "join" : "home");
+  const [code, setCode] = useState(invited ? invite : "");
+  const [name, setName] = useState(() => readValue(localStorage, "wl-name"));
+  const [adult, setAdult] = useState(false);
+  const [rule, setRule] = useState(0);
+
+  function home() {
+    leave();
+    setScreen("home");
+  }
+
+  function enter(event) {
+    event.preventDefault();
+    if (!name.trim() || !adult || busy || (screen === "join" && !validCode.test(code))) return;
+    writeValue(localStorage, "wl-name", name.trim());
+    void act(screen, { name: name.trim(), adult }, screen === "join" ? code : "");
+  }
+
+  return <main className={`shell ${!game && screen === "home" ? "landing" : ""}`}>
+    <header>
+      {game || screen !== "home"
+        ? <button className="icon-button" onClick={home} aria-label="Naar startscherm"><ArrowLeft size={21}/></button>
+        : <span aria-hidden="true"/>}
+      <span className="wordmark">Wie<span>Lult</span></span>
+      <span className="age">18+</span>
+    </header>
+    <section className={`panel ${!game && screen === "home" ? "home" : ""} ${game ? `phase-${game.phase}` : ""}`}>
+      {game
+        ? game.phase === "lobby"
+          ? <Lobby game={game} busy={busy} act={act}/>
+          : <Round key={`${game.round}-${game.phase}`} game={game} seconds={seconds} busy={busy} act={act} leave={home}/>
+        : screen === "home"
+          ? <>
+            <img className="cover" src={`${assets}wielult-cover.webp`} alt="WieLult 18+. Het imposter spel voor volwassenen."/>
+            <div className="home-actions">
+              <Action onClick={() => setScreen("create")}>Maak een kamer <ArrowRight size={19}/></Action>
+              <Action secondary onClick={() => setScreen("join")}>Doe mee met een code</Action>
+              <button className="text-button" onClick={() => { setRule(0); setScreen("rules"); }}><BookOpen size={16}/> Spelregels</button>
+            </div>
+          </>
+          : screen === "rules"
+            ? <>
+              <div className="heading"><span className="eyebrow">SPELREGELS · {rule + 1}/{rules.length}</span><h2>{rules[rule][0]}</h2><p>{rules[rule][1]}</p></div>
+              <div className="rule-navigation">
+                <Action secondary disabled={rule === 0} onClick={() => setRule(rule - 1)}><ChevronLeft size={17}/> Vorige</Action>
+                <Action onClick={() => rule === rules.length - 1 ? home() : setRule(rule + 1)}>{rule === rules.length - 1 ? "Begrepen" : "Volgende"} <ChevronRight size={17}/></Action>
+              </div>
+            </>
+            : <form onSubmit={enter}>
+              <div className="heading"><h2>{screen === "create" ? "Maak een kamer" : "Schuif aan"}</h2><p>Het imposter spel voor volwassenen.</p></div>
+              <label>Jouw naam<input value={name} onChange={(event) => setName(event.target.value)} maxLength={20} autoComplete="nickname" placeholder="Bijv. Joey" required/></label>
+              {screen === "join" && <label>Kamercode<input value={code} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} maxLength={6} autoCapitalize="characters" autoComplete="off" placeholder="A3K9XZ" required/></label>}
+              <label className="check"><input type="checkbox" checked={adult} onChange={(event) => setAdult(event.target.checked)} required/> Ik ben 18 jaar of ouder</label>
+              <Action disabled={busy || !adult || !name.trim() || (screen === "join" && !validCode.test(code))}>
+                {busy ? "Verbinden…" : screen === "create" ? "Maak kamer aan" : "Doe mee"} <ArrowRight size={18}/>
+              </Action>
+            </form>}
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>
+  </main>;
 }

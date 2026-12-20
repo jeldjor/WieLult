@@ -1,24 +1,15 @@
 {
-  "name": "WieLult 🍆",
+  "id": "./",
+  "name": "WieLult 18+",
   "short_name": "WieLult",
-  "description": "Ontmasker De Lul — het partyspel met een knipoog",
-  "start_url": "/WieLult/",
-  "scope": "/WieLult/",
+  "description": "Het imposter spel voor volwassenen",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#160c28",
-  "theme_color": "#65119e",
+  "theme_color": "#211032",
+  "background_color": "#10071b",
   "icons": [
-    {
-      "src": "/WieLult/wielult-icon-v2-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "/WieLult/wielult-icon-v2-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
+    { "src": "wielult-icon-v3-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "wielult-icon-v3-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }
