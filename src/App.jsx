@@ -7,10 +7,11 @@ const assets = import.meta.env.BASE_URL;
 const invite = (new URLSearchParams(location.search).get("join") || "").toUpperCase();
 const validCode = /^[A-Z0-9]{6}$/;
 const roomKey = "wielult-active-room";
+const clueTimes = [[30, "30 seconden"], [45, "45 seconden"], [60, "1 minuut"], [90, "1 minuut 30"], [120, "2 minuten"]];
 
 const rules = [
   ["Geheime rollen", "Veeg de aubergine omhoog. Iedereen krijgt hetzelfde woord, behalve De Lul."],
-  ["Aanwijzingen", "Iedereen geeft om de beurt één aanwijzing hardop. De Lul bluft mee."],
+  ["Aanwijzingen", "Geef om de beurt één aanwijzing hardop. Samen heb je standaard één minuut. De host kan de tijd aanpassen bij Regels."],
   ["Voorlopige stemming", "Kies op je telefoon wie je verdenkt. Je hebt één minuut en mag overleggen."],
   ["De Laatste Smoes", "De speler met de meeste stemmen krijgt tien seconden om zich te verdedigen. Bij gelijkspel zijn ze op volgorde aan de beurt. De rest is stil."],
   ["Definitieve stemming", "Vijf seconden, zonder overleg. Tik om je stem te wijzigen of te stemmen als je nog geen stem hebt. Je vorige stem blijft anders staan."],
@@ -291,6 +292,9 @@ function Lobby({ game, busy, act }) {
       <label>Aanwijzingen per speler<select disabled={!host || busy} value={game.passes} onChange={(event) => act("settings", { passes: Number(event.target.value) })}>
         {[1, 2, 3].map((passes) => <option key={passes} value={passes}>{passes}</option>)}
       </select></label>
+      <label>Tijd voor alle aanwijzingen<select disabled={!host || busy} value={game.clueSeconds ?? 60} onChange={(event) => act("settings", { clueSeconds: Number(event.target.value) })}>
+        {clueTimes.map(([duration, label]) => <option key={duration} value={duration}>{label}</option>)}
+      </select></label>
       <label className="check"><input type="checkbox" disabled={!host || busy} checked={game.hints} onChange={(event) => act("settings", { hints: event.target.checked })}/> Gedeelde hint tonen</label>
     </div> : <>
       <button className="code" onClick={() => copy(game.code)} aria-label="Kopieer kamercode">{game.code} <Copy size={16}/></button>
@@ -325,8 +329,9 @@ function Round({ game, seconds, busy, act, leave }) {
     case "clues":
       return <>
         <div className="heading"><span className="eyebrow">RONDE {game.round} · AANWIJZINGEN</span><h2>Wie lult zich eruit?</h2><p>Geef één aanwijzing hardop als je aan de beurt bent.</p></div>
+        {seconds !== null && <Timer seconds={seconds} duration={game.clueSeconds ?? 60}/>}
         <div className="focus"><span>NU AAN DE BEURT</span><strong>{myTurn ? "Jij!" : name(activePlayer)}</strong><small>Beurt {game.turn} van {totalTurns}</small></div>
-        <Action disabled={busy || !myTurn} onClick={() => act("turn", { turn: game.turn })}>{myTurn ? "Aanwijzing gegeven" : "Wacht op je beurt"} <Check size={18}/></Action>
+        <Action disabled={busy || !myTurn || seconds === 0} onClick={() => act("turn", { turn: game.turn })}>{myTurn ? "Aanwijzing gegeven" : "Wacht op je beurt"} <Check size={18}/></Action>
       </>;
     case "preliminary":
     case "final": {
