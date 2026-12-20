@@ -10,12 +10,10 @@ const roomKey = "wielult-active-room";
 const clueTimes = [[30, "30 seconden"], [45, "45 seconden"], [60, "1 minuut"], [90, "1 minuut 30"], [120, "2 minuten"]];
 
 const rules = [
-  ["Geheime rollen", "Veeg de aubergine omhoog. Iedereen krijgt hetzelfde woord, behalve De Lul."],
+  ["Geheime rollen", "Veeg de aubergine omhoog. De Lul krijgt een hint. Alle andere spelers krijgen het geheime woord."],
   ["Aanwijzingen", "Geef om de beurt één aanwijzing hardop. Samen heb je standaard één minuut. De host kan de tijd aanpassen bij Regels."],
-  ["Voorlopige stemming", "Kies op je telefoon wie je verdenkt. Je hebt één minuut en mag overleggen."],
-  ["De Laatste Smoes", "De speler met de meeste stemmen krijgt tien seconden om zich te verdedigen. Bij gelijkspel zijn ze op volgorde aan de beurt. De rest is stil."],
-  ["Definitieve stemming", "Vijf seconden, zonder overleg. Tik om je stem te wijzigen of te stemmen als je nog geen stem hebt. Je vorige stem blijft anders staan."],
-  ["Ontmaskering", "Na de definitieve stemmen onthult de host De Lul. Die krijgt daarna twintig seconden om het geheime woord te raden."],
+  ["Stemmen", "Je hebt één minuut om te overleggen en op je telefoon te stemmen. Je kunt je stem wijzigen tot de tijd om is."],
+  ["Ontmaskering", "Na de stemming zie je wie op wie stemde. De host onthult De Lul, die twintig seconden krijgt om het geheime woord te raden."],
   ["Punten en prijzen", "Bij een juiste meerderheid krijgt iedere gewone speler met een goede stem één punt. De Lul krijgt één punt als de meerderheid hem mist en twee voor het juiste woord. Aan het einde worden de prijzen uitgereikt."],
 ];
 
@@ -27,7 +25,6 @@ const awardTitles = [
   ["Ongelul", "Meeste onterechte stemmen gekregen"],
   ["Slimme Lul", "Meeste geheime woorden geraden"],
   ["Prutslul", "Laagste score"],
-  ["Smoesjeskoning", "Meeste stemmen afgeschud na een smoes"],
 ];
 
 async function play(action, code = "", payload = {}) {
@@ -228,7 +225,7 @@ function RoleCard({ role, seen, onSeen, busy }) {
       {shown && <div className="secret">
         <span>{role?.impostor ? "JOUW ROL" : "JOUW WOORD"}</span>
         <strong>{role?.impostor ? "DE LUL" : role?.word}</strong>
-        {role?.hint && <p>Hint · {role.hint}</p>}
+        {role?.impostor && role.hint && <p>Hint · {role.hint}</p>}
       </div>}
       <div className="peel" aria-hidden="true" style={{ transform: `translateY(-${toggled ? 115 : distance * 100}%)` }}>
         <Mascot />
@@ -295,7 +292,6 @@ function Lobby({ game, busy, act }) {
       <label>Tijd voor alle aanwijzingen<select disabled={!host || busy} value={game.clueSeconds ?? 60} onChange={(event) => act("settings", { clueSeconds: Number(event.target.value) })}>
         {clueTimes.map(([duration, label]) => <option key={duration} value={duration}>{label}</option>)}
       </select></label>
-      <label className="check"><input type="checkbox" disabled={!host || busy} checked={game.hints} onChange={(event) => act("settings", { hints: event.target.checked })}/> Gedeelde hint tonen</label>
     </div> : <>
       <button className="code" onClick={() => copy(game.code)} aria-label="Kopieer kamercode">{game.code} <Copy size={16}/></button>
       <p className="lobby-status">{message || `${readyCount}/${game.players.length} klaar · minimaal 3 spelers`}</p>
@@ -316,7 +312,6 @@ function Round({ game, seconds, busy, act, leave }) {
   const totalTurns = game.turns.length * game.passes;
   const activePlayer = game.turns[(game.turn - 1) % game.turns.length];
   const myTurn = activePlayer === game.myId;
-  const finalVote = game.phase === "final";
   const sortedScores = [...game.players].sort((a, b) => b.score - a.score);
 
   switch (game.phase) {
@@ -333,16 +328,15 @@ function Round({ game, seconds, busy, act, leave }) {
         <div className="focus"><span>NU AAN DE BEURT</span><strong>{myTurn ? "Jij!" : name(activePlayer)}</strong><small>Beurt {game.turn} van {totalTurns}</small></div>
         <Action disabled={busy || !myTurn || seconds === 0} onClick={() => act("turn", { turn: game.turn })}>{myTurn ? "Aanwijzing gegeven" : "Wacht op je beurt"} <Check size={18}/></Action>
       </>;
-    case "preliminary":
-    case "final": {
+    case "preliminary": {
       const suspects = game.players.filter((player) => player.id !== game.myId);
       const vote = (id) => act("vote", { target: id });
       return <>
-        <div className="heading"><span className="eyebrow">{finalVote ? "DEFINITIEVE STEMMING" : "VOORLOPIGE STEMMING"}</span>
-          <h2>{finalVote ? "Stem in stilte" : "Wie is De Lul?"}</h2>
-          <p>{finalVote ? "Tik om je stem te wijzigen. Anders blijft je eerste stem staan." : "Kies een verdachte. Je mag hardop overleggen."}</p>
+        <div className="heading"><span className="eyebrow">STEMMING</span>
+          <h2>Wie is De Lul?</h2>
+          <p>Kies een verdachte. Je mag overleggen en je stem wijzigen tot de tijd om is.</p>
         </div>
-        <Timer seconds={seconds} duration={finalVote ? 5 : 60}/>
+        <Timer seconds={seconds} duration={60}/>
         <Pages items={suspects} size={8} className="suspects" render={(player) =>
           <button type="button" className="suspect" key={player.id} aria-pressed={game.myVote === player.id}
             disabled={busy || seconds === 0} onClick={() => vote(player.id)}>
@@ -352,16 +346,9 @@ function Round({ game, seconds, busy, act, leave }) {
         <p role="status">{game.myVote ? `Jouw stem · ${name(game.myVote)}` : "Tik op een naam om te stemmen."}</p>
       </>;
     }
-    case "defense":
-      return <>
-        <div className="heading"><span className="eyebrow">VERDEDIGING {game.defenseNumber}/{game.defenseCount}</span><h2>De Laatste Smoes</h2></div>
-        <Timer seconds={seconds} duration={10}/>
-        <div className="focus"><span>HEEFT HET WOORD</span><strong>{game.defender === game.myId ? "Jij!" : name(game.defender)}</strong></div>
-        <p>{game.defender === game.myId ? "Tien seconden. Praat je hier maar uit." : "Luister. De rest houdt zich stil."}</p>
-      </>;
     case "results":
       return <>
-        <div className="heading"><span className="eyebrow">DEFINITIEVE STEMMEN</span><h2>Wie stemde op wie?</h2></div>
+        <div className="heading"><span className="eyebrow">STEMUITSLAG</span><h2>Wie stemde op wie?</h2></div>
         {game.votes.length
           ? <Pages items={game.votes} size={6} render={(vote) => <div className="row ballot" key={vote.voter}><span>{name(vote.voter)}</span><ArrowRight size={15}/><strong>{name(vote.target)}</strong></div>}/>
           : <p>Er zijn geen stemmen uitgebracht.</p>}
