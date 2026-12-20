@@ -59,6 +59,10 @@ header { display: grid; grid-template-columns: 42px 1fr 42px; align-items: cente
 .secondary { background: #fff1; border-color: var(--line); }
 .text-button { align-self: center; justify-self: center; border: 0; background: transparent; padding: 5px 8px; color: #f4d5f7; font-weight: 700; font-size: .9rem; }
 form, .settings { display: grid; gap: clamp(8px, 1.8dvh, 16px); }
+.clue-time { gap: 5px; }
+.clue-time-controls { display: flex; align-items: stretch; gap: 6px; }
+.clue-time-controls .button { width: auto; min-height: 0; }
+.clue-time small { color: var(--muted); }
 label { display: grid; gap: 5px; font-weight: 700; color: #f2d9fa; }
 input:not([type=checkbox]), select { min-width: 0; width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; color: #fff; background: #160c22; font-size: 16px; }
 input::placeholder { color: #be9ecb; }
@@ -127,6 +131,7 @@ input[type=checkbox] { width: 19px; height: 19px; accent-color: #e968ed; }
   .home { display: grid; grid-template-columns: minmax(100px, 1fr) 1fr; gap: 16px; align-items: center; }
   .cover { justify-self: center; width: min(100%, calc(100dvh - 60px)); }
   .settings { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+  .clue-time { grid-column: 1 / -1; }
   .suspects .page-items { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .phase-lobby .page-items, .phase-scores .page-items, .phase-finished .page-items, .phase-results .page-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -7,7 +7,6 @@ const assets = import.meta.env.BASE_URL;
 const invite = (new URLSearchParams(location.search).get("join") || "").toUpperCase();
 const validCode = /^[A-Z0-9]{6}$/;
 const roomKey = "wielult-active-room";
-const clueTimes = [[30, "30 seconden"], [45, "45 seconden"], [60, "1 minuut"], [90, "1 minuut 30"], [120, "2 minuten"]];
 
 const rules = [
   ["Geheime rollen", "Veeg de aubergine omhoog. De Lul krijgt een hint. Alle andere spelers krijgen het geheime woord."],
@@ -242,7 +241,12 @@ function RoleCard({ role, seen, onSeen, busy }) {
 function Lobby({ game, busy, act }) {
   const [view, setView] = useState("players");
   const [message, setMessage] = useState("");
+  const [clueTimeDraft, setClueTimeDraft] = useState(null);
   const host = game.myId === game.hostId;
+  const savedClueTime = game.clueSeconds ?? 60;
+  const clueTime = Number(clueTimeDraft ?? savedClueTime);
+  const canSaveClueTime = host && !busy && clueTime !== savedClueTime &&
+    clueTime >= 10 && clueTime <= 120 && clueTime % 10 === 0;
   const ready = game.players.find((player) => player.id === game.myId)?.ready;
   const readyCount = game.players.filter((player) => player.ready).length;
   const canStart = game.players.length >= 3 && game.players.every((player) => player.ready || player.id === game.hostId);
@@ -289,9 +293,21 @@ function Lobby({ game, busy, act }) {
       <label>Aanwijzingen per speler<select disabled={!host || busy} value={game.passes} onChange={(event) => act("settings", { passes: Number(event.target.value) })}>
         {[1, 2, 3].map((passes) => <option key={passes} value={passes}>{passes}</option>)}
       </select></label>
-      <label>Tijd voor alle aanwijzingen<select disabled={!host || busy} value={game.clueSeconds ?? 60} onChange={(event) => act("settings", { clueSeconds: Number(event.target.value) })}>
-        {clueTimes.map(([duration, label]) => <option key={duration} value={duration}>{label}</option>)}
-      </select></label>
+      <form className="clue-time" onSubmit={async (event) => {
+        event.preventDefault();
+        if (!canSaveClueTime) return;
+        const result = await act("settings", { clueSeconds: clueTime });
+        if (result?.clueSeconds === clueTime) setClueTimeDraft(null);
+      }}>
+        <label htmlFor="clue-time">Tijd voor alle aanwijzingen (sec.)</label>
+        <div className="clue-time-controls">
+          <input id="clue-time" type="number" inputMode="numeric" min="10" max="120" step="10"
+            value={clueTimeDraft ?? savedClueTime} disabled={!host || busy}
+            aria-describedby="clue-time-range" onChange={(event) => setClueTimeDraft(event.target.value)}/>
+          {host && <Action secondary disabled={!canSaveClueTime}>Opslaan</Action>}
+        </div>
+        <small id="clue-time-range">10 t/m 120 seconden, in stappen van 10.</small>
+      </form>
     </div> : <>
       <button className="code" onClick={() => copy(game.code)} aria-label="Kopieer kamercode">{game.code} <Copy size={16}/></button>
       <p className="lobby-status">{message || `${readyCount}/${game.players.length} klaar · minimaal 3 spelers`}</p>
